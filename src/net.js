@@ -67,7 +67,7 @@ export function connect(options,events) {
     conn.on('error',()=>{room.leave(id);conn.close()})
   }
   function webRTC(){
-    const prefix='riftline-fps-v1-'
+    const prefix='riftline-fps-v2-'
     peer=new Peer(join?undefined:prefix+code,{debug:0,secure:true})
     peer.on('open',()=>{
       if(online)return

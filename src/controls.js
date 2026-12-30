@@ -8,7 +8,7 @@ export function controls(settings,hooks) {
   const pad=$('touch'),stick=$('stick')
   const sticks={x:0,z:0}
   let stickId,dragId,lastX,lastY,mouseDrag=false,pending=false,locked=false
-  let shot=false,ads=false,duck=false,jump=false,reload=false,tap=false,weapon,tab=false
+  let shot=false,ads=false,duck=false,jump=false,reload=false,tap=false,weapon,device,tab=false
   let yaw=0,pitch=0,driftX=0,driftY=0,center=0,seq=0
   const panel=()=>!$('modal').hidden||!$('pause').hidden
   function aim(x,y){
@@ -20,7 +20,7 @@ export function controls(settings,hooks) {
   }
   function reset() {
     shot=ads=duck=jump=reload=tap=tab=mouseDrag=false
-    weapon=stickId=dragId=undefined
+    device=weapon=stickId=dragId=undefined
     keys.clear()
     sticks.x=sticks.z=0
     stick.firstChild.style.transform=''
@@ -57,6 +57,7 @@ export function controls(settings,hooks) {
     reset()
     if(hooks.active())hooks.pause()
   })
+  $('manualReload').addEventListener('click',()=>{if(hooks.active())reload=true})
   document.addEventListener('keydown',e=>{
     if(e.code==='Escape'){
       if(!$('modal').hidden)hooks.closeModal()
@@ -70,14 +71,16 @@ export function controls(settings,hooks) {
     if(e.code==='Tab')tab=true
     if(e.code==='Space')jump=true
     if(e.code==='KeyR')reload=true
-    if(/^Digit[123]$/.test(e.code))weapon=Number(e.code.slice(-1))-1
+    if(e.code==='KeyG')device='frag'
+    if(e.code==='KeyQ')device='smoke'
+    if(/^Digit[1-7]$/.test(e.code))weapon=Number(e.code.slice(-1))-1
   })
   document.addEventListener('keyup',e=>{
     keys.delete(e.code)
     if(e.code==='Tab')tab=false
   })
   document.addEventListener('wheel',e=>{
-    if(hooks.active()&&!panel())weapon=(hooks.index()+(e.deltaY>0?1:2))%3
+    if(hooks.active()&&!panel())weapon=(hooks.index()+(e.deltaY>0?1:weapons.length-1))%weapons.length
   },{passive:true})
   document.addEventListener('contextmenu',e=>{if(hooks.active())e.preventDefault()})
   document.addEventListener('mousemove',e=>{
@@ -118,7 +121,8 @@ export function controls(settings,hooks) {
     if(action==='jump')jump=true
     if(action==='crouch'){duck=!duck;b.classList.toggle('pressed',duck)}
     if(action==='reload')reload=true
-    if(action==='weapon')weapon=(hooks.index()+1)%3
+    if(action==='frag'||action==='smoke')device=action
+    if(action==='weapon')weapon=(hooks.index()+1)%weapons.length
     if(action==='board')tab=true
     if(!action||action==='fire'){
       dragId=e.pointerId;lastX=e.clientX;lastY=e.clientY
@@ -152,17 +156,17 @@ export function controls(settings,hooks) {
       dz:sticks.z+Number(keys.has('KeyW'))-Number(keys.has('KeyS')),
       fire:shot,ads,crouch:duck||keys.has('KeyC')||keys.has('ControlLeft'),
       sprint:keys.has('ShiftLeft')||keys.has('ShiftRight')||sticks.z>.92,
-      jump,reload,tap,yaw,pitch,weapon,seq}
-    if(pop){jump=reload=tap=false;weapon=undefined;seq++}
+      jump,reload,tap,yaw,pitch,weapon,device,seq}
+    if(pop){jump=reload=tap=false;weapon=device=undefined;seq++}
     return result
   }
   return {touch,lock,release,reset,read,
     orient(p){yaw=p.yaw;pitch=p.pitch;center=0},
-    recoil(w) {
-      const amount=w.recoil*(ads?.68:1)
+    recoil(w,burst=0,crouch=false) {
+      const amount=w.recoil*(ads?.68:1)*(crouch?.71:1)*(1+Math.min(burst*.055,.52))
       pitch=clamp(pitch+amount,-1.45,1.45)
       center+=amount*.77
-      yaw+=(Math.random()-.5)*amount*.76
+      yaw+=(Math.sin(burst*.83+hooks.index())*.35+(Math.random()-.5)*.4)*amount
     },
     frame(dt) {
       driftX*=Math.exp(-dt*11);driftY*=Math.exp(-dt*11)

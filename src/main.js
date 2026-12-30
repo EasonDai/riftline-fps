@@ -4,9 +4,9 @@ import {audio} from './audio.js'
 import {controls} from './controls.js'
 import {getMode} from './arsenal.js'
 import {playerName,STEP} from './match.js'
-import { $,initUI,modal,notice,modePanel,joinPanel,showGuide,settingsPanel,lobby,results,safe } from './ui.js'
+import { $,initUI,modal,notice,modePanel,mapPanel,joinPanel,showGuide,settingsPanel,lobby,results,safe } from './ui.js'
 
-const defaults={name:'突击手'+Math.floor(Math.random()*900+100),quality:3,sens:80,volume:62,fov:69,mode:'team',fps:false}
+const defaults={name:'突击手'+Math.floor(Math.random()*900+100),quality:3,sens:80,volume:62,fov:69,mode:'team',map:'yard',fps:false}
 const settings={...defaults}
 try{Object.assign(settings,JSON.parse(localStorage.getItem('rift-v1')||'{}'))}catch{}
 function save(){
@@ -36,6 +36,7 @@ function pause(){
   $('pauseInfo').textContent=solo?'练习已暂停':'比赛仍在进行 · '+code
   $('pause').hidden=false
   $('touch').hidden=true
+  $('manualReload').hidden=true
   sound.ambience(false)
 }
 function resume(){
@@ -44,6 +45,7 @@ function resume(){
   connection.pause(false)
   $('pause').hidden=true
   $('touch').hidden=!keys.touch
+  $('manualReload').hidden=keys.touch
   keys.lock()
   previousTime=performance.now()
 }
@@ -56,7 +58,7 @@ function leave(){
   pending.length=0
   keys.release()
   sound.ambience(false)
-  for(const element of ['hud','modal','pause','lobby','result','touch'])$(element).hidden=true
+  for(const element of ['manualReload','hud','modal','pause','lobby','result','touch'])$(element).hidden=true
   $('hub').hidden=false
   display.clear()
   display.menu()
@@ -76,6 +78,7 @@ function onState(snapshot){
     $('result').hidden=!['break','result'].includes(snapshot.phase)
     $('hud').hidden=!playing()
     $('touch').hidden=!playing()||!keys.touch
+    $('manualReload').hidden=!playing()||keys.touch
     if(!playing()){
       keys.release()
       sound.ambience(false)
@@ -93,9 +96,10 @@ function onState(snapshot){
     }
   }
   if(snapshot.phase==='lobby'){
-    const signature=JSON.stringify([snapshot.players,snapshot.mode,snapshot.fill,snapshot.owner])
+    const signature=JSON.stringify([snapshot.players,snapshot.map,snapshot.mode,snapshot.fill,snapshot.owner])
     if(changed||lobbyKey!==signature){
       lobbyKey=signature
+      display.menu(snapshot.map)
       lobby(snapshot,id,code)
     }
     return
@@ -106,6 +110,14 @@ function onState(snapshot){
     return
   }
   while(pending.length && pending[0].seq<=me.ack)pending.shift()
+  const reload=$('manualReload')
+  reload.disabled=!!me.reload||!me.hp||!me.reserve[me.weapon]
+  const label=me.reload?'换弹 '+me.reload.toFixed(1)+'s ':'换弹 '
+  if(reload.firstChild.textContent!==label)reload.firstChild.textContent=label
+  for(const kind of ['frag','smoke']){
+    const b=$('touch').querySelector('[data-touch="'+kind+'"]')
+    b.disabled=!me[kind]||!!me.reload
+  }
   display.update(snapshot,me,pending,keys)
 }
 
@@ -119,7 +131,7 @@ function enter(kind,join=''){
   sound.unlock().catch(()=>notice('浏览器暂未启用音频'))
   if(solo)keys.lock()
   else modal(join?'正在加入房间':'正在创建房间','<p>'+(lan?'正在连接局域网主机…':'正在建立网页直连…')+'</p><button class="light" data-action="close">取消</button>',false)
-  connection=connect({kind,name:settings.name,mode:settings.mode,join,fill:true},{
+  connection=connect({kind,name:settings.name,mode:settings.mode,map:settings.map,join,fill:true},{
     hello(msg){id=msg.id;code=msg.code},
     state:onState,ping:ms=>ping=Math.round(ms),
     notice:message=>{if(!playing())keys.release();notice(message)},fail:message=>{leave();notice(message)}
@@ -156,6 +168,15 @@ document.addEventListener('click',e=>{
       if(document.fullscreenElement)document.exitFullscreen()
       else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>notice('请通过浏览器菜单进入全屏'))
       else notice('请通过浏览器菜单进入全屏')
+      break
+    case 'maps':mapPanel(state?.map??settings.map);break
+    case 'chooseMap':
+      settings.map=value
+      save()
+      initUI(settings)
+      if(state?.phase==='lobby')connection.send({t:'setup',map:value,mode:state.mode,fill:state.fill})
+      else display.menu()
+      closeModal()
       break
     case 'modes':modePanel(state?.mode??settings.mode);break
     case 'choose':
@@ -198,14 +219,14 @@ document.addEventListener('input',e=>{
   settings[el.id]=el.id==='fps'?el.checked:Number(el.value)
   if(el.nextElementSibling?.tagName==='OUTPUT')el.nextElementSibling.value=el.value
   if(el.id==='volume'){sound.volume();initUI(settings)}
-  if(el.id==='quality'){display.resize();if(!playing())display.menu()}
+  if(el.id==='quality'){display.resize();if(!playing())display.menu(state?.map??settings.map)}
   save()
 })
 
 window.addEventListener('resize',()=>{
   if(!display)return
   display.resize()
-  if(!playing())display.menu()
+  if(!playing())display.menu(state?.map??settings.map)
 })
 window.addEventListener('pagehide',()=>connection?.close())
 $('world').addEventListener('webglcontextlost',e=>{

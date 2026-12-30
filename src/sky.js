@@ -8,7 +8,7 @@ export async function sky(scene,renderer) {
   cloud.wrapS = cloud.wrapT = T.RepeatWrapping
   const dome = new T.ShaderMaterial({
     side:T.BackSide, depthWrite:false,
-    uniforms:{cloud:{value:cloud},sunDir:{value:sunDir}},
+    uniforms:{cloud:{value:cloud},sunDir:{value:sunDir},air:{value:new T.Color(1.12,1.25,1.36)},upper:{value:new T.Color(.085,.28,.57)}},
     vertexShader:`
       varying vec3 vDir;
       void main(){
@@ -18,14 +18,14 @@ export async function sky(scene,renderer) {
       }`,
     fragmentShader:`
       uniform sampler2D cloud;
-      uniform vec3 sunDir;
+      uniform vec3 sunDir,air,upper;
       varying vec3 vDir;
       void main(){
         vec3 ray = normalize(vDir);
         float h = max(ray.y,0.);
         float sun = max(dot(ray,sunDir),0.);
-        vec3 horizon = vec3(1.12,1.25,1.36);
-        vec3 sky = mix(horizon, vec3(.085,.28,.57), 1.-exp(-h*4.2));
+        vec3 horizon = air;
+        vec3 sky = mix(horizon, upper, 1.-exp(-h*4.2));
         vec2 uv = ray.xz/(h+.055)*.16;
         float n = texture2D(cloud,uv).r;
         float detail = texture2D(cloud,uv*3.1).r;
@@ -33,7 +33,7 @@ export async function sky(scene,renderer) {
         float flank = texture2D(cloud,uv+.019*sunDir.xz).r;
         vec3 vapour = mix(vec3(.49,.64,.8),vec3(2.45,2.32,2.15),
           clamp(.72+1.8*(n-flank)-.55*c+.27*detail,0.,1.));
-        sky = mix(sky,vapour,c*smoothstep(.018,.16,h));
+        sky = mix(sky,vapour*air*.8,c*smoothstep(.018,.16,h));
         sky += vec3(1.,.82,.55)*(.32*pow(sun,6.) + 1.8*pow(sun,80.) + 9.*pow(sun,1200.) + 42.*smoothstep(.99989,.99997,sun));
         if(ray.y<0.) sky=mix(horizon,vec3(.22,.19,.16),smoothstep(0.,.16,-ray.y));
         gl_FragColor=vec4(sky,1.);
@@ -60,6 +60,28 @@ export async function sky(scene,renderer) {
   sun.shadow.bias = -.00012
   sun.shadow.radius = 2
   sun.castShadow = true
+  const hemi=scene.children.find(o=>o.isHemisphereLight)
+  const palettes={
+    yard:[[-.78,.74,-.46],[1.12,1.25,1.36],[.085,.28,.57],0xd1dce2,.0095,0xffe0b3,4.15,.47,.43],
+    sky:[[.81,.39,-.57],[1.68,.75,.49],[.086,.132,.33],0xc2a9ac,.008,0xffc48b,4.9,.49,.57],
+    dock:[[-.39,1,.15],[.43,.73,1.17],[.021,.085,.18],0x7799ad,.013,0xcaeaff,4.4,.59,.62],
+    sand:[[-.78,.95,-.57],[1.78,1.28,.81],[.072,.39,.65],0xe4c499,.011,0xffdfae,4.52,.58,.65]
+  }
+  sun.userData.apply=id=>{
+    const [dir,air,upper,fog,density,light,intensity,env,fill]=palettes[id]
+    sunDir.set(...dir).normalize()
+    sun.position.copy(sunDir).multiplyScalar(80)
+    sun.color.setHex(light)
+    sun.intensity=intensity
+    scene.fog.color.setHex(fog)
+    scene.fog.density=density
+    scene.environmentIntensity=env
+    hemi.intensity=fill
+    hemi.color.setHex(id==='dock'?0xaad8ff:0xe1efff)
+    dome.uniforms.air.value.setRGB(...air)
+    dome.uniforms.upper.value.setRGB(...upper)
+    renderer.shadowMap.needsUpdate=true
+  }
   return sun
 }
 

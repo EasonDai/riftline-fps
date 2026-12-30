@@ -1,5 +1,6 @@
 import {weapons,getMode} from './arsenal.js'
-import {zones,spawns,supplies} from './map.js'
+import {levelFor,inside} from './levels.js'
+import {advanceDevices,advanceIntel,dropIntel,extraction,pickup,reserveCount,resetIntel,throwDevice} from './equipment.js'
 import {move,eye,dist,clamp,direction,wallDistance,intersectPlayer} from './physics.js'
 import {think} from './bots.js'
 
@@ -30,7 +31,10 @@ export function playerName(name) {
 }
 
 export class Match {
-  constructor({mode,fill=true}={}) {
+  constructor({mode,map,fill=true}={}) {
+    this.level=levelFor(map)
+    this.devices=[]
+    this.clouds=[]
     this.mode=getMode(mode).id
     this.fill=!!fill
     this.players=[]
@@ -66,13 +70,16 @@ export class Match {
       replaced=bots.find(p=>p.team===team)??bots[0]
       if(!replaced && this.mode==='cup')throw Error('循环赛进行中，请等待下一届')
       if(replaced){
+        dropIntel(this,replaced)
         team=replaced.team
         this.players.splice(this.players.indexOf(replaced),1)
       }
     }
     if(this.players.length>=MAX)throw Error('房间已满')
     const id=this.next++
-    const p={id,name:playerName(name),bot,team,weapon:0,kills:0,deaths:0,streak:0,life:0,
+    const slot=this.players.filter(q=>q.team===team).length
+    const loadouts=this.level.id==='sky'?[0,5,6,2,1,0]:[0,1,3,5,6,0]
+    const p={id,name:playerName(name),bot,team,weapon:bot?loadouts[slot%loadouts.length]:0,deliveries:0,kills:0,deaths:0,streak:0,life:0,
       input:neutral(),x:0,y:0,z:0,yaw:0,pitch:0,hp:100,vy:0,shield:0,reload:0,cool:0,
       mags:weapons.map(w=>w.capacity),sprint:false,crouch:false,dead:0,ack:0}
     this.players.push(p)
@@ -83,6 +90,7 @@ export class Match {
   remove(id) {
     const p=this.players.find(q=>q.id===id)
     if(!p)return
+    dropIntel(this,p)
     if(this.phase!=='lobby'&&this.phase!=='result' && (this.fill||this.mode==='cup')) {
       p.bot=true
       p.name=callsigns[(id-1)%callsigns.length]
@@ -95,6 +103,7 @@ export class Match {
     }
   }
   lobby(){
+    this.devices=[];this.clouds=[];this.intel=null
     this.players=this.humans
     this.phase='lobby'
     this.round=0
@@ -104,7 +113,7 @@ export class Match {
     this.table=[]
     this.scores=[0,0,0,0]
     this.duels=[]
-    for(const p of this.players){p.kills=p.deaths=p.streak=0;p.input=neutral()}
+    for(const p of this.players){p.deliveries=p.kills=p.deaths=p.streak=0;p.input=neutral()}
   }
   command(id,msg) {
     const p=this.players.find(q=>q.id===id && !q.bot)
@@ -119,6 +128,7 @@ export class Match {
       for(const key of ['sprint','ads','crouch','fire'])i[key]=!!msg[key]
       for(const key of ['reload','jump','tap'])i[key] ||= !!msg[key]
       if(Number.isInteger(msg.weapon)&&weapons[msg.weapon])i.weapon=msg.weapon
+      if(msg.device==='frag'||msg.device==='smoke')i.device=msg.device
       p.ack=numeric(msg.seq,1e9)
       p.updated=this.tickId
       return
@@ -131,11 +141,12 @@ export class Match {
     if(this.owner!==id)return
     if(msg.t==='lobby' && this.phase==='result')this.lobby()
     if(msg.t==='setup' && this.phase==='lobby') {
-      if(msg.mode!==this.mode) {
+      if(msg.map)this.level=levelFor(msg.map)
+      if(msg.mode && msg.mode!==this.mode) {
         this.mode=getMode(msg.mode).id
         this.players.forEach((q,i)=>q.team=i%this.teamCount)
       }
-      this.fill=!!msg.fill
+      if(typeof msg.fill==='boolean')this.fill=msg.fill
     }
     if(msg.t==='start'&&(this.phase==='lobby'||this.phase==='result'))return this.start()
   }
@@ -168,6 +179,8 @@ export class Match {
     this.time=3
     this.elapsed=0
     this.zoneOwner=-1
+    this.devices=[];this.clouds=[]
+    resetIntel(this)
     this.zoneClock=0
     this.cooldowns={}
     this.events=[]
@@ -179,6 +192,7 @@ export class Match {
   enemy(a,b){return a!==b && (this.mode==='free'||a.team!==b.team && this.sees(a,b))}
   spawn(p) {
     const side=this.duels[this.duel(p)]?.indexOf(p.team)??p.team%2
+    const {spawns}=this.level
     const candidates=this.mode==='free'?spawns.flat():spawns[side]
     let highest=-Infinity,where=candidates[0]
     const others=this.players.filter(q=>q!==p && this.sees(p,q) && q.hp>0)
@@ -192,7 +206,7 @@ export class Match {
       if(value>highest){highest=value;where=[x,z]}
     }
     const [x,z]=where
-    Object.assign(p,{x,z,y:0,vy:0,yaw:Math.atan2(x,z),pitch:0,life:p.life+1,hp:100,streak:0,
+    Object.assign(p,{armor:0,frag:1,smoke:1,reserve:weapons.map(reserveCount),lastShot:-10,burst:0,throwLock:0,fallYaw:0,x,z,y:0,vy:0,yaw:Math.atan2(x,z),pitch:0,life:p.life+1,hp:100,streak:0,
       crouch:false,sprint:false,reload:0,cool:0,shield:1.65,dead:0,regen:0,
       input:{...neutral(),yaw:Math.atan2(x,z)},mags:weapons.map(w=>w.capacity),brain:{timer:0,path:[]}})
   }
@@ -200,94 +214,139 @@ export class Match {
     this.events.push({id:++this.serial,duel:this.duel(p),type,from:p.id,...values})
     if(this.events.length>90)this.events.shift()
   }
+  hurt(attacker,target,amount,yaw,data) {
+    const absorbed=Math.min(target.armor,Math.floor(amount*.54))
+    target.armor-=absorbed
+    const damage=amount-absorbed
+    Object.assign(data,{target:target.id,damage:Math.ceil(Math.min(target.hp,damage)),absorbed})
+    target.hp=Math.max(0,target.hp-damage)
+    target.regen=5
+    if(target.hp>0)return
+    dropIntel(this,target)
+    target.fallYaw=yaw
+    target.deaths++
+    target.dead=3
+    target.reload=0
+    target.streak=0
+    if(attacker!==target) {
+      attacker.kills++
+      attacker.streak++
+      if(this.mode==='team'||this.mode==='cup')this.scores[attacker.team]++
+    }
+    data.kill=true
+  }
   shoot(p) {
     const w=weapons[p.weapon],i=p.input
     p.mags[p.weapon]--
     p.shield=0
-    p.cool=Math.max(0,p.cool+ w.cooldown)
-    const scatter=p.bot ? .035+Math.random()*.054 : (i.ads?.0007:w.spread)*(p.crouch?.61:1)*(p.vy?3:1)
-    const d=direction(p.yaw+(Math.random()-.5)*scatter*2,p.pitch+(Math.random()-.5)*scatter*2)
+    p.cool=Math.max(0,p.cool+w.cooldown)
+    p.burst=this.elapsed-p.lastShot<.31?Math.min(p.burst+1,14):0
+    p.lastShot=this.elapsed
+    const moving=Math.min(1,Math.hypot(i.dx,i.dz))
+    const stance=(p.crouch?.65:1)*(p.vy?3.5:1)*(1+moving*.65)
+    const accuracy=i.ads?(w.pellets?.048:.00062):w.spread
+    const bloom=w.pellets?0:.00054*p.burst
+    const scatter=p.bot?.033+Math.random()*.05:(accuracy+bloom)*stance
     const start={x:p.x,y:eye(p),z:p.z}
-    let length=wallDistance(start,d),hit=null,region
-    for(const q of this.players) {
-      if(!q.hp||!this.enemy(p,q)||q.shield>0)continue
-      const contact=intersectPlayer(start,d,q)
-      if(contact && contact.distance<length){length=contact.distance;hit=q;region=contact.region}
-    }
-    const data={weapon:p.weapon,x:round(p.x+d.x*length),y:round(start.y+d.y*length),z:round(p.z+d.z*length)}
-    if(hit) {
-      const falloff=clamp(1-(length-w.range)*.018,.61,1)
-      const multiplier=region==='head'?w.head:region==='legs'?.76:1
-      const damage=Math.round(w.damage*falloff*multiplier*(p.bot?.73:1))
-      Object.assign(data,{target:hit.id,head:region==='head',damage:Math.min(hit.hp,damage)})
-      hit.hp=Math.max(0,hit.hp-damage)
-      hit.regen=5
-      if(!hit.hp) {
-        hit.deaths++
-        hit.dead=3
-        hit.reload=0
-        hit.streak=0
-        p.kills++
-        p.streak++
-        if(this.mode==='team'||this.mode==='cup')this.scores[p.team]++
-        data.kill=true
+    const data={weapon:p.weapon,burst:p.burst,ads:i.ads}
+    const hits=new Map()
+    const pellets=w.pellets??1
+    for(let n=0;n<pellets;n++) {
+      const angle=Math.random()*Math.PI*2
+      const spread=n===0&&pellets>1?0:Math.sqrt(Math.random())*scatter
+      const d=direction(p.yaw+Math.cos(angle)*spread,p.pitch+Math.sin(angle)*spread)
+      let length=wallDistance(start,d,110,0,this.level),hit=null,region
+      for(const q of this.players) {
+        if(!q.hp||!this.enemy(p,q)||q.shield>0)continue
+        const contact=intersectPlayer(start,d,q)
+        if(contact && contact.distance<length){length=contact.distance;hit=q;region=contact.region}
       }
+      const end={x:round(p.x+d.x*length),y:round(start.y+d.y*length),z:round(p.z+d.z*length)}
+      if(!n)Object.assign(data,end)
+      else (data.pellets??=[]).push([end.x,end.y,end.z,!!hit])
+      if(!hit)continue
+      const falloff=clamp(1-(length-w.range)*(w.pellets?.063:.018),w.pellets?.19:.61,1)
+      const multiplier=region==='head'?w.head:region==='legs'?.76:1
+      const record=hits.get(hit)??{damage:0,head:false}
+      record.damage+=Math.round(w.damage*falloff*multiplier*(p.bot?.73:1))
+      record.head ||= region==='head'
+      hits.set(hit,record)
+    }
+    let first=true
+    for(const [target,record] of hits) {
+      const result=first?data:{weapon:p.weapon}
+      result.head=record.head
+      this.hurt(p,target,record.damage,p.yaw,result)
+      if(!first)this.event(p,'pellet',result)
+      first=false
     }
     this.event(p,'shot',data)
   }
   updatePlayer(p,dt) {
     if(!p.hp) {
       p.dead-=dt
+      p.vy=Math.min(p.vy,0)
+      move(p,{...neutral(),crouch:p.crouch},dt,this.level)
       if(p.dead<=0)this.spawn(p)
       return
     }
     p.shield=Math.max(0,p.shield-dt)
     p.regen-=dt
+    p.throwLock=Math.max(0,p.throwLock-dt)
     if(p.regen<=0 && p.hp<100)p.hp=Math.min(100,p.hp+dt*9)
-    if(p.bot)think(p,this.players.filter(q=>this.enemy(p,q)),this.zone(),dt)
-    else if(this.tickId-(p.updated??0)>15)p.input={...neutral(),yaw:p.yaw,pitch:p.pitch}
+    if(p.bot) {
+      const goal=this.intel?.carrier===p.id?extraction(p.team):this.intel??this.zone()
+      think(p,this.players.filter(q=>this.enemy(p,q)),goal,dt,this.level,this.clouds.filter(s=>s.duel===this.duel(p)))
+    }else if(this.tickId-(p.updated??0)>15)p.input={...neutral(),yaw:p.yaw,pitch:p.pitch}
     const i=p.input
     p.yaw=i.yaw
     p.pitch=i.pitch
-    move(p,i,dt)
+    move(p,i,dt,this.level)
+    if(p.landed>12.5&&p.shield<=0) {
+      const data={}
+      this.hurt(p,p,Math.round((p.landed-11)*6),p.yaw,data)
+      this.event(p,'fall',data)
+      if(!p.hp)return
+    }
     i.jump=false
     p.cool=Math.max(-dt,p.cool-dt)
     if(i.weapon!==undefined && i.weapon!==p.weapon) {
       p.weapon=i.weapon
-      p.cool=.27
+      p.cool=p.weapon===4?.15:.27
+      p.burst=0
       p.reload=0
       this.event(p,'switch',{})
     }
+    if(i.device){throwDevice(this,p,i.device);i.device=null}
     const w=weapons[p.weapon]
     if(p.reload>0) {
       p.reload=Math.max(0,p.reload-dt)
-      if(!p.reload)p.mags[p.weapon]=w.capacity
-    } else if((i.reload||!p.mags[p.weapon]) && p.mags[p.weapon]<w.capacity) {
+      if(!p.reload){
+        const rounds=Math.min(w.capacity-p.mags[p.weapon],p.reserve[p.weapon])
+        p.mags[p.weapon]+=rounds
+        p.reserve[p.weapon]-=rounds
+      }
+    } else if((i.reload||!p.mags[p.weapon]) && p.mags[p.weapon]<w.capacity && p.reserve[p.weapon] && p.throwLock<=0) {
       p.reload=w.reload
       this.event(p,'reload',{weapon:p.weapon})
-    } else if((i.fire||i.tap) && p.cool<=0 && !p.sprint) {
+    } else if((i.tap||i.fire&&(!w.semi||p.bot)) && p.cool<=0 && p.mags[p.weapon]>0 && !p.sprint) {
       this.shoot(p)
       i.tap=false
     }
     i.reload=false
-    if(!i.fire && p.cool>.24)i.tap=false
-    const timers=this.cooldowns[this.duel(p)]??=[]
-    if(p.hp<95)supplies.forEach(([x,z],k)=>{
-      if(!(timers[k]>this.elapsed) && Math.hypot(p.x-x,p.z-z)<1.26) {
-        p.hp=Math.min(100,p.hp+50)
-        timers[k]=this.elapsed+20
-        this.event(p,'med',{})
-      }
-    })
+    if(p.reload>0 || !i.fire&&p.cool>.24)i.tap=false
+    pickup(this,p)
   }
   zone(){
     if(this.mode!=='zone')return null
-    const [x,z]=zones[Math.floor(this.elapsed/35)%zones.length]
-    return {x,z}
+    const zones=this.level.zones
+    const [x,z,y]=zones[Math.floor(this.elapsed/35)%zones.length]
+    return y?{x,y,z}:{x,z}
   }
+
   updateZone(dt){
     const zone=this.zone()
-    const teams=new Set(this.players.filter(p=>p.hp>0 && dist(p,zone)<=3.65).map(p=>p.team))
+    const teams=new Set(this.players.filter(p=>p.hp>0 && inside(p,zone)).map(p=>p.team))
     const owner=teams.size===1?[...teams][0]:teams.size===0?-1:-2
     if(this.zoneOwner!==owner)this.zoneClock=0
     this.zoneOwner=owner
@@ -327,6 +386,8 @@ export class Match {
     }
     this.elapsed+=dt
     for(const p of this.players)this.updatePlayer(p,dt)
+    advanceDevices(this,dt)
+    advanceIntel(this)
     if(this.mode==='zone')this.updateZone(dt)
     const goal=getMode(this.mode).goal
     const top=this.mode==='free'?Math.max(...this.players.map(p=>p.kills)):Math.max(...this.scores)
@@ -337,16 +398,19 @@ export class Match {
     if(!self)return null
     const duel=this.duel(self)
     const snapshot={
+      map:this.level.id,intel:this.intel,
+      clouds:this.clouds.filter(s=>s.duel===duel),
+      devices:this.devices.filter(g=>g.duel===duel).map(g=>({id:g.id,x:round(g.x),y:round(g.y),z:round(g.z),kind:g.kind,ttl:round(g.ttl)})),
       phase:this.phase,mode:this.mode,owner:this.owner,fill:this.fill,round:this.round,duels:this.duels,
       time:round(Math.max(0,this.time)),elapsed:round(this.elapsed),scores:this.scores,seq:this.tickId,
       table:this.mode==='cup'?this.table:[],history:this.history,results:this.results,
       zone:this.zone(),zoneOwner:this.zoneOwner,med:(this.cooldowns[duel]??[]).map(t=>round(Math.max(0,t-this.elapsed))),
       players:this.players.map(p=>{
-        const basic={id:p.id,name:p.name,team:p.team,bot:p.bot,kills:p.kills,deaths:p.deaths}
+        const basic={id:p.id,name:p.name,team:p.team,bot:p.bot,kills:p.kills,deaths:p.deaths,deliveries:p.deliveries}
         if(!this.sees(self,p))return basic
         return {...basic,x:round(p.x),y:round(p.y),z:round(p.z),yaw:round(p.yaw),pitch:round(p.pitch),
-          hp:Math.ceil(p.hp),weapon:p.weapon,crouch:p.crouch,sprint:p.sprint,shield:round(p.shield),
-          reload:round(p.reload),life:p.life,...(p===self?{mags:p.mags,ack:p.ack,vy:round(p.vy),dead:round(p.dead),streak:p.streak}:null)}
+          ...(!p.hp?{fallYaw:p.fallYaw}:null),hp:Math.ceil(p.hp),weapon:p.weapon,crouch:p.crouch,sprint:p.sprint,shield:round(p.shield),
+          reload:round(p.reload),life:p.life,...(p===self?{mags:p.mags,reserve:p.reserve,frag:p.frag,smoke:p.smoke,armor:p.armor,throwLock:round(p.throwLock),ack:p.ack,vy:round(p.vy),dead:round(p.dead),streak:p.streak}:null)}
       }),
       events:this.events.filter(e=>e.id>after&&e.duel===duel),serial:this.serial
     }

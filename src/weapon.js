@@ -27,10 +27,10 @@ function localUV(m) {
 function buildGun(index,mats) {
   const gun=new T.Group()
   const body=group(gun), hand=group(gun), magazine=group(gun)
-  const smg=index===1,sniper=index===2
-  const finish=[bronze,0x4b5851,0x766e54][index]
-  const end=smg?-.243:sniper?-.452:-.358
-  const muzzle=end+(sniper?-.257:smg?-.139:-.115)
+  const smg=index===1,sniper=index===2,shotgun=index===3,dmr=index===5,heavy=index===6
+  const finish=[bronze,0x4b5851,0x766e54,0x3c4041,0x454947,0x656e63,0x6d6b4d][index]
+  const end=smg?-.243:sniper||dmr||heavy?-.452:shotgun?-.314:-.358
+  const muzzle=end+(sniper||shotgun?-.257:smg?-.139:heavy?-.18:-.115)
   const metal=mats.weapon
   function part(parent,color,x,y,z,w,h,d,r=.0016) {
     const a=box(parent,metal,x,y,z,w,h,d,r)
@@ -50,6 +50,38 @@ function buildGun(index,mats) {
       rod(body,metal,[x,y,z],[x+s*offset,y,z],radius,offset>.002?6:12).userData.tint=color
     }
   }
+  if(index===4) {
+    // Separate reciprocating slide, front blade and twin rear sight posts.
+    const slide=group(gun)
+    const grip=group(hand)
+    add(black,0,-.013,.003,.045,.042,.204,.004)
+    add(0x444941,0,-.069,.061,.048,.118,.074,.009).rotation.x=-.26
+    add(black,0,-.048,-.014,.028,.008,.076)
+    add(black,0,-.03,-.05,.029,.045,.009)
+    part(slide,parker,0,.022,0,.046,.048,.232,.006)
+    part(slide,black,0,.023,.117,.037,.036,.004)
+    part(slide,0x53585c,0,.046,-.016,.031,.003,.187,.0005)
+    for(const s of [-1,1]){
+      for(let j=0;j<10;j++)part(slide,black,s*.023,.022,.051+j*.0062,.003,.032,.003,.0004).rotation.x=-.26
+      part(slide,black,s*.014,.051,.098,.014,.017,.024)
+      part(slide,0xc0e1b4,s*.014,.053,.111,.005,.005,.001,.0004)
+    }
+    part(slide,black,0,.053,-.1,.008,.014,.018)
+    part(slide,0xff6829,0,.055,-.09,.004,.006,.003,.0004)
+    shaft(black,-.106,-.13,.014,0,.024)
+    part(magazine,black,0,-.053,.075,.045,.091,.053,.005)
+    magazine.position.y=-.053
+    for(const s of [-1,1]){
+      const wrist=[s*.047,-.098,.097]
+      rod(grip,mats.fabric,[s*.18,-.265,.332],wrist,.079,14,.053).userData.tint=0x5c5a51
+      part(grip,0x373a35,s*.04,-.076,.071,.066,.094,.094,.026)
+      for(let j=0;j<4;j++)part(grip,0x242726,s*.035,-.044-j*.019,.017,.04,.021,.063,.009)
+    }
+    part(grip,0x444639,-.034,-.025,.022,.03,.032,.094,.013).rotation.x=.12
+    batch(body,false);batch(slide,false);batch(hand,false);batch(magazine,false)
+    return {gun,hand,magazine,slide,muzzle:-.13,axis:.061}
+  }
+
   // Receiver, stock, charging handle, trigger housing.
   add(finish,0,-.003,.005,.062,.079,.241,.009)
   add(parker,0,.024,.008,.054,.034,.234,.005)
@@ -99,6 +131,32 @@ function buildGun(index,mats) {
   for(let j=0;j<6;j++)shaft(parker,muzzle+.009*j,muzzle+.009*j+.004,smg?.025:.019)
   add(parker,0,.055,end+.031,.026,.021,.034)
   add(black,0,.071,end+.03,.004,.018,.006)
+  const pump=group(gun)
+  if(shotgun){
+    shaft(parker,-.148,muzzle+.046,.016,0,-.032)
+    shaft(black,muzzle+.048,muzzle+.034,.017,0,-.032)
+    part(pump,0x69442d,0,-.025,-.278,.076,.061,.162,.014)
+    for(let i=0;i<14;i++)part(pump,0x3d2c20,0,-.025,-.346+i*.011,.079,.062,.004)
+    add(black,0,.058,.094,.052,.022,.017)
+    for(const side of [-1,1])add(parker,side*.018,.071,.097,.012,.021,.014)
+    add(0xff6a21,0,.076,end+.031,.007,.008,.008)
+    for(let i=0;i<5;i++){
+      const z=-.08+i*.033
+      rod(body,metal,[-.05,-.035,z],[-.05,.025,z],.014,12).userData.tint=0x96281d
+      rod(body,metal,[-.05,.025,z],[-.05,.037,z],.014,12).userData.tint=gold
+    }
+    magazine.visible=false
+  }else if(heavy){
+    part(magazine,finish,-.024,-.065,-.006,.156,.14,.12,.012)
+    for(let i=0;i<10;i++){
+      const x=-.048-i*.014,y=.008-i*i*.0011
+      shaft(0xbd8b42,-.071,.001,.0068,x,y,10)
+      shaft(0x744121,-.086,-.071,.0047,x,y,8)
+      add(black,x,y,-.021,.014,.016,.018,.001)
+    }
+    for(let j=0;j<7;j++)add(black,0,-.043,end+.035+j*.034,.074,.018,.014)
+  }
+  if(!shotgun){
   // Optic mount with recessed adjustment screws.
   add(black,0,.054,-.017,.064,.018,.098,.003)
   add(steel,0,.062,-.017,.054,.005,.09)
@@ -107,8 +165,9 @@ function buildGun(index,mats) {
     for(let z of [-.045,.012])fastener(s*.032,.054,z,.005)
     add(parker,s*.029,.065,-.017,.011,.017,.088)
   }
-  const axis=.102
-  if(sniper) {
+  }
+  const axis=shotgun?.083:.102
+  if(sniper||dmr) {
     for(const [z0,z1,r,c] of [[-.23,.117,.028,black],[-.248,-.127,.044,parker],[.035,.129,.04,black],[.122,.135,.042,parker],[.135,.136,.035,0x142a32]])shaft(c,z0,z1,r,0,axis,32)
     for(let z of [-.076,.015]) {
       shaft(steel,z,z+.018,.034,0,axis)
@@ -117,7 +176,11 @@ function buildGun(index,mats) {
     for(let k=0;k<8;k++)shaft(parker,.052+k*.006,.055+k*.006,.041,0,axis,32)
     rod(body,metal,[0,axis,-.038],[0,axis+.054,-.038],.023,24).userData.tint=black
     shaft(0x0e151b,.136,.137,.032,0,axis,36)
-  } else {
+    if(dmr){
+      shaft(0x3d4c40,.032,.045,.043,0,axis,30)
+      shaft(0xc39540,.118,.123,.042,0,axis,30)
+    }
+  } else if(!shotgun) {
     // Extruded hood leaves a genuine opening for the aligned sight picture.
     const hood=new T.Shape()
     hood.moveTo(-.041,.062);hood.lineTo(-.041,.118);hood.quadraticCurveTo(-.04,.143,-.018,.144)
@@ -170,8 +233,8 @@ function buildGun(index,mats) {
   glove(0x393a34,-.051,.003,fore+.005,.035,.042,.085,.017).rotation.x=.53
   glove(0x272926,-.042,.025,fore-.035,.033,.035,.047,.015).rotation.x=.32
   glove(0x444642,-.076,-.009,fore+.014,.013,.007,.058,.003)
-  batch(body,false);batch(hand,false);batch(magazine,false)
-  return {gun,hand,magazine,muzzle,axis}
+  batch(body,false);batch(hand,false);batch(magazine,false);batch(pump,false)
+  return {gun,hand,magazine,muzzle,axis,pump}
 }
 
 export function viewModel(renderer,world,mats) {
@@ -215,7 +278,7 @@ export function viewModel(renderer,world,mats) {
   }
   library.weapon.metalness=.58
   const guns=[]
-  let selected=-1, current, time=0, aim=0, kick=0, walk=0, stride=0, flareTime=0
+  let selected=-1, current, time=0, aim=0, kick=0, walk=0, stride=0, flareTime=0,cycle=0
   function select(index) {
     if(index===selected)return
     selected=index
@@ -231,31 +294,36 @@ export function viewModel(renderer,world,mats) {
     select,
     fire(){
       kick=Math.min(1.65,kick+(selected===2?1.55:.86))
-      flareTime=.045
+      flareTime=.045;cycle=1
       flare.material.rotation=rng()*6.28
       flare.scale.setScalar(.17+rng()*.14)
     },
-    draw(dt,view,{ads=false,moving=0,sprint=false,reload=0,swap=0,shade=false,lookX=0,lookY=0}={}) {
+    draw(dt,view,{ads=false,moving=0,sprint=false,reload=0,swap=0,throwTime=0,shade=false,lookX=0,lookY=0}={}) {
       const blend=1-Math.exp(-dt*16)
       aim+=((ads?1:0)-aim)*blend
       time+=dt
       kick*=Math.exp(-dt*16)
+      cycle=Math.max(0,cycle-dt*1.35)
       stride+=moving*dt*2.4
       walk+=(Math.min(1,moving*.24)-walk)*blend
       const side=Math.sin(stride)*.009*walk
       const bob=Math.sin(stride*2)*.007*walk
       const reach=Math.sin(Math.PI*reload)
+      const throwing=Math.sin(Math.PI*throwTime/.76)
       const hip=1-aim
       const width=Math.min(1,view.aspect/.92)
       pivot.position.set(
         (.158*width+side+lookX)*hip+.021*reach,
-        -current.axis+(-.082+bob+Math.sin(time*1.68)*.0017+lookY)*hip-.064*reach-.15*swap-.046*Number(sprint),
+        -current.axis+(-.082+bob+Math.sin(time*1.68)*.0017+lookY)*hip-.064*reach-.15*swap-.046*Number(sprint)-.18*throwing,
         -.385+kick*.045+.078*aim+.019*reach)
-      pivot.rotation.set(.057*hip+kick*.087+.22*reach-.13*Number(sprint),.155*hip+.22*reach+.43*Number(sprint),
+      pivot.rotation.set(.057*hip+kick*.087+.22*reach-.13*Number(sprint),.155*hip+.22*reach+.43*Number(sprint)+.31*throwing,
         (-.046+side*1.3)*hip-.64*reach-.26*Number(sprint),'YXZ')
       current.magazine.position.y=-.053-.26*Math.sin(Math.PI*Math.min(1,reload*1.54))
       current.hand.position.y=-.19*reach
-      current.hand.position.z=.175*reach
+      const pumping=selected===3?.07*Math.sin(Math.PI*Math.min(1,Math.max(0,(.83-cycle)*1.8))):0
+      current.hand.position.z=.175*reach+pumping
+      if(current.pump)current.pump.position.z=pumping
+      if(current.slide)current.slide.position.z=kick*.038
       flare.visible=flareTime>0
       flareTime-=dt
       light.intensity=flare.visible?.55:0
@@ -263,7 +331,7 @@ export function viewModel(renderer,world,mats) {
       sun.intensity=shade?.42:3.5
       camera.aspect=view.aspect
       camera.updateProjectionMatrix()
-      if(selected===2&&aim>.83)return
+      if((selected===2||selected===5)&&aim>.83)return
       renderer.autoClear=false
       renderer.clearDepth()
       renderer.render(scene,camera)

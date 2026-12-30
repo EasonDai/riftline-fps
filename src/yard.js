@@ -7,7 +7,7 @@ const random = seeded(9764)
 
 // Contact darkening is baked into static vertices. Only nearby faces in front
 // of the receiving plane can block its ambient light.
-function shade(geo,origin,tint,scale,nearby) {
+export function shade(geo,origin,tint,scale,nearby) {
   const {position:p,normal:n,uv} = geo.attributes
   const base = new T.Color(tint)
   const values = new Float32Array(p.count*3)
@@ -34,7 +34,7 @@ function shade(geo,origin,tint,scale,nearby) {
   geo.setAttribute('color',new T.BufferAttribute(values,3))
 }
 
-function signMap(label,bg,fg,width=512,height=256) {
+export function signMap(label,bg,fg,width=512,height=256) {
   const map=canvasMap(width,height,(c,w,h)=>{
     c.fillStyle=bg
     c.fillRect(0,0,w,h)

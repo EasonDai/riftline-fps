@@ -1,4 +1,4 @@
-import {solids,blocked} from './map.js'
+import {maps,overlaps} from './levels.js'
 
 export const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v))
 export const eye=p=>p.y+(p.crouch?1.03:1.61)
@@ -8,32 +8,89 @@ export function direction(yaw,pitch) {
   return {x:-Math.sin(yaw)*Math.cos(pitch),y:Math.sin(pitch),z:-Math.cos(yaw)*Math.cos(pitch)}
 }
 
-export function move(p,input,dt) {
+const radius=.365
+const stepHeight=.222
+const grids=new WeakMap()
+export function closeBlocks(level,x,z){
+  if(!grids.has(level)) {
+    const grid=Array.from({length:16*18},()=>[])
+    for(const b of level.solids){
+      const minX=Math.floor((b.x0-1+32)/4),maxX=Math.floor((b.x1+1+32)/4)
+      const minZ=Math.floor((b.z0-1+36)/4),maxZ=Math.floor((b.z1+1+36)/4)
+      for(let iz=minZ;iz<=maxZ;iz++)for(let ix=minX;ix<=maxX;ix++)grid[iz*16+ix]?.push(b)
+    }
+    grids.set(level,grid)
+  }
+  return grids.get(level)[Math.floor((z+36)/4)*16+Math.floor((x+32)/4)]??level.solids
+}
+
+export function clearance(boxes,x,z,y,h,r=radius) {
+  return !boxes.some(b=>b.top>y+.005&&b.y<y+h-.005&&overlaps(b,x,z,r))
+}
+
+export function support(level,x,z,y) {
+  let floor=0
+  for(const b of closeBlocks(level,x,z))if(b.top<=y+.013&&b.top>floor&&overlaps(b,x,z))floor=b.top
+  return floor
+}
+
+export function move(p,input,dt,level=maps[0]) {
   const {yaw,dx,dz}=input
   const length=Math.max(1,Math.hypot(dx,dz))
-  p.crouch=input.crouch
+  const nearby=closeBlocks(level,p.x,p.z)
+  const grounded=p.vy<=0&&p.y<=support(level,p.x,p.z,p.y)+.012
+  p.crouch=input.crouch||!clearance(nearby,p.x,p.z,p.y,1.82)
+  const height=p.crouch?1.24:1.82
   p.sprint=input.sprint && dz>0 && !input.ads && !input.fire && !p.crouch && !p.reload
-  const speed=p.crouch ? 2.23:p.sprint ? 7.05:input.ads ? 3.17:4.8
+  const speed=(p.crouch ? 2.23:p.sprint ? 7.05:input.ads ? 3.17:4.8)*(p.weapon===4?1.09:p.weapon===2?.94:1)
   const stride=speed*dt/length
   const vx=(dx*Math.cos(yaw)-dz*Math.sin(yaw))*stride
   const vz=(-dz*Math.cos(yaw)-dx*Math.sin(yaw))*stride
-  if (!blocked(p.x+vx,p.z,.365,p.y))p.x+=vx
-  if (!blocked(p.x,p.z+vz,.365,p.y))p.z+=vz
-  let floor=0
-  for(const b of solids) {
-    if(p.x>b.x0-.365 && p.x<b.x1+.365 && p.z>b.z0-.365 && p.z<b.z1+.365 && p.y+.015>=b.top)
-      floor=Math.max(floor,b.top)
+  function slide(x,z){
+    let step=p.y
+    for(const b of nearby){
+      if(b.top<=p.y+.002||b.y>=p.y+height||!overlaps(b,x,z))continue
+      if(b.top>p.y+stepHeight||p.vy>0)return
+      step=Math.max(step,b.top)
+    }
+    if(step>p.y&&!clearance(nearby,x,z,step,height))return
+    p.x=x;p.z=z;p.y=step
   }
-  if(input.jump && p.y<=floor+.01 && p.vy<=0)p.vy=6.61
+  if(vx)slide(p.x+vx,p.z)
+  if(vz)slide(p.x,p.z+vz)
+  if(input.jump&&grounded)p.vy=6.61
+  let bottom=0,ceiling=Infinity
+  for(const b of nearby){
+    if(!overlaps(b,p.x,p.z))continue
+    if(b.top<=p.y+.005)bottom=Math.max(bottom,b.top)
+    if(b.y>=p.y+height-.005)ceiling=Math.min(ceiling,b.y)
+  }
   p.vy-=17*dt
   p.y+=dt*p.vy
-  if(p.y<=floor){p.y=floor;p.vy=0}
+  if(p.y+height>ceiling){p.y=ceiling-height;p.vy=0}
+  p.landed=0
+  if(p.y<=bottom){
+    p.landed=Math.max(0,-p.vy)
+    p.y=bottom;p.vy=0
+  }
+  p.x=clamp(p.x,-23.62,23.62)
+  p.z=clamp(p.z,-29.62,29.62)
 }
 
-export function wallDistance(o,d,limit=110,padding=0) {
+export function smokeBlocks(a,b,clouds=[]) {
+  const dx=b.x-a.x,dz=b.z-a.z,dy=eye(b)-eye(a)
+  const len=dx*dx+dz*dz+dy*dy
+  for(const s of clouds){
+    const t=clamp(((s.x-a.x)*dx+(s.z-a.z)*dz+(s.y+1.5-eye(a))*dy)/(len||1),0,1)
+    if(Math.hypot(a.x+dx*t-s.x,eye(a)+dy*t-s.y-1.5,a.z+dz*t-s.z)<s.radius)return true
+  }
+  return false
+}
+
+export function wallDistance(o,d,limit=110,padding=0,level=maps[0]) {
   let best=d.y<0 ? Math.min(limit,-o.y/d.y):limit
   const ix=1/(d.x||1e-10),iy=1/(d.y||1e-10),iz=1/(d.z||1e-10)
-  for(const b of solids) {
+  for(const b of level.solids) {
     const x0=(b.x0-padding-o.x)*ix, x1=(b.x1+padding-o.x)*ix
     const z0=(b.z0-padding-o.z)*iz, z1=(b.z1+padding-o.z)*iz
     const y0=(b.y-o.y)*iy,y1=(b.top-o.y)*iy
@@ -44,12 +101,13 @@ export function wallDistance(o,d,limit=110,padding=0) {
   return best
 }
 
-export function visible(a,b) {
+export function visible(a,b,level=maps[0],clouds=[]) {
+  if(smokeBlocks(a,b,clouds))return false
   const o={x:a.x,z:a.z,y:eye(a)}
   const dy=eye(b)-o.y
   const distance=Math.hypot(b.x-a.x,dy,b.z-a.z)
   if(distance<.01)return true
-  return wallDistance(o,{x:(b.x-a.x)/distance,y:dy/distance,z:(b.z-a.z)/distance},distance)>=distance-.01
+  return wallDistance(o,{x:(b.x-a.x)/distance,y:dy/distance,z:(b.z-a.z)/distance},distance,0,level)>=distance-.01
 }
 
 // A head sphere and two vertical cylinders allow precise head and leg hits.

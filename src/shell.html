@@ -26,13 +26,14 @@
     <h1>裂谷行动</h1>
     <div class="field name"><i data-icon="user"></i><input id="name" maxlength="14" autocomplete="off" aria-label="玩家代号" placeholder="输入玩家代号"><i data-icon="pencil"></i></div>
     <button class="field mode" data-action="modes"><i data-icon="target"></i><span id="modeName">团队死斗</span><small>选择模式</small><i data-icon="chevron"></i></button>
+    <button class="field mapSmall" data-action="maps"><i data-icon="pin"></i><span id="mapMobile"></span><small>切换地图</small><i data-icon="chevron"></i></button>
     <button class="primary" data-action="solo"><i data-icon="play"></i>快速开战<small>单人 · AI 对战</small></button>
     <div class="split">
       <button data-action="create"><i data-icon="plus"></i>创建房间</button>
       <button data-action="join"><i data-icon="users"></i>加入房间</button>
     </div>
   </main>
-  <aside class="map"><i data-icon="pin"></i><div><strong>04 号水电站</strong><small>峡谷工业区</small></div></aside>
+  <button class="map" data-action="maps"><i data-icon="pin"></i><span><strong id="mapName">04 号水电站</strong><small id="mapArea">峡谷工业区</small></span><i data-icon="chevron"></i></button>
   <footer><span class="dot"></span><span id="linkType"></span><button data-action="guide">操作指南</button></footer>
 </div>
 <section id="lobby" class="overlay" hidden></section>
@@ -48,6 +49,7 @@
 </section>
 <section id="modal" class="overlay" hidden><div id="panel" class="panel"></div></section>
 <div id="toast" hidden role="status"></div>
+<button id="manualReload" hidden>换弹 <kbd>R</kbd></button>
 <div id="touch" hidden>
  <div id="stick"><i></i></div>
  <button data-touch="menu" data-icon="pause" aria-label="菜单"></button>
@@ -56,6 +58,8 @@
  <button data-touch="ads">瞄准</button>
  <button data-touch="reload">换弹</button>
  <button data-touch="weapon">切枪</button>
+ <button data-touch="frag">手雷</button>
+ <button data-touch="smoke">烟雾</button>
  <button data-touch="crouch">蹲</button>
  <button data-touch="board" data-icon="users" aria-label="战绩"></button>
 </div>

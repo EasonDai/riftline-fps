@@ -75,7 +75,7 @@ export function wetRoad(scene,renderer,mat) {
   const target = new T.WebGLRenderTarget(512,320,{type:T.HalfFloatType})
   const reflected=new T.PerspectiveCamera()
   const matrix=new T.Matrix4()
-  const floor=scene.getObjectByProperty('material',mat)
+
   const reflectEnabled={value:0}
   const compile=mat.onBeforeCompile
   mat.onBeforeCompile=shader=>{
@@ -95,16 +95,18 @@ export function wetRoad(scene,renderer,mat) {
   return function reflect(camera,enabled) {
     reflectEnabled.value=enabled?1:0
     if(!enabled)return
+    const floors=[]
+    scene.traverseVisible(o=>{if(o.material===mat)floors.push(o)})
     reflected.copy(camera)
     reflected.position.y*=-1
     reflected.rotation.x*=-1
     reflected.rotation.z*=-1
     reflected.updateMatrixWorld()
     matrix.multiplyMatrices(reflected.projectionMatrix,reflected.matrixWorldInverse)
-    floor.visible=false
+    for(const floor of floors)floor.visible=false
     renderer.setRenderTarget(target)
     renderer.render(scene,reflected)
     renderer.setRenderTarget(null)
-    floor.visible=true
+    for(const floor of floors)floor.visible=true
   }
 }

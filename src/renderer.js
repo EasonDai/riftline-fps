@@ -5,6 +5,8 @@ import {weather,wetRoad} from './weather.js'
 import {finish} from './finish.js'
 import {foliage} from './foliage.js'
 import {yard} from './yard.js'
+import {levelFor} from './levels.js'
+import {architecture} from './architecture.js'
 import {viewModel} from './weapon.js'
 import {weapons} from './arsenal.js'
 import {actors} from './actors.js'
@@ -27,9 +29,30 @@ export async function graphics(settings,sound,touch){
   const [m,sun]=await Promise.all([materials(),sky(scene,renderer)])
   sun.shadow.mapSize.setScalar(touch?1024:2048)
   await weather(m)
-  ridges(scene,m)
-  yard(scene,m)
-  foliage(scene)
+  const stages=new Map()
+  let arena
+  function selectMap(id) {
+    const next=levelFor(id)
+    if(arena===next)return
+    arena=next
+    let stage=stages.get(next.id)
+    if(!stage) {
+      stage=new T.Group()
+      if(next.id==='yard'){
+        ridges(stage,m)
+        yard(stage,m)
+        foliage(stage)
+      }else{
+        if(next.id==='sand')ridges(stage,m)
+        architecture(stage,m,next)
+      }
+      stages.set(next.id,stage)
+      scene.add(stage)
+    }
+    for(const entry of stages.values())entry.visible=entry===stage
+    sun.userData.apply(next.id)
+    fx.resetMap(next)
+  }
   const reflect=wetRoad(scene,renderer,m.grit)
   const post=finish(renderer,camera)
   const vm=viewModel(renderer,scene,m)
@@ -55,16 +78,18 @@ export async function graphics(settings,sound,touch){
   }
   function world(){
     if(level>0){
-      reflect(camera,level===2)
+      reflect(camera,level===2&&(arena.id==='yard'||arena.id==='dock'))
       post.draw(scene)
     }else{
       reflect(camera,false)
       renderer.render(scene,camera)
     }
   }
-  function menu() {
-    camera.position.set(1.3,1.64,18.6)
-    camera.rotation.set(.073,-.025,0,'YXZ')
+  function menu(id=settings.map) {
+    selectMap(id)
+    const [x,y,z,yaw,pitch]=arena.view
+    camera.position.set(x,y,z)
+    camera.rotation.set(pitch,yaw,0,'YXZ')
     camera.fov=69
     camera.updateProjectionMatrix()
     vm.select(0)
@@ -81,6 +106,7 @@ export async function graphics(settings,sound,touch){
     footsteps.clear()
   }
   function update(state,me,pending,keys) {
+    selectMap(state.map)
     if(me.life!==life || !player) {
       life=me.life
       keys.orient(me)
@@ -91,7 +117,7 @@ export async function graphics(settings,sound,touch){
     }
     const now={...me}
     if(me.hp && state.phase==='live'){
-      for(const cmd of pending)move(now,cmd,STEP)
+      for(const cmd of pending)move(now,cmd,STEP,arena)
     }
     const snap=dist(player,now)>1.42 || !me.hp || state.phase!=='live'
     const x=player.x,z=player.z
@@ -123,10 +149,11 @@ export async function graphics(settings,sound,touch){
       if(!src||src.x===undefined)continue
       sound.event(e,src,me)
       overlay.event(e,src,target,me)
+      if(e.type==='frag')fx.explosion(e)
       if(e.type==='shot'){
         const own=e.from===me.id
         fx.shot(e,src,own)
-        if(own) {keys.recoil(weapons[e.weapon]);vm.fire();spread=Math.min(16,spread+7)}
+        if(own) {keys.recoil(weapons[e.weapon],e.burst,me.crouch);vm.fire();spread=Math.min(16,spread+7)}
         else models.flash(e.from)
       }
     }
@@ -137,23 +164,23 @@ export async function graphics(settings,sound,touch){
     const weapon=weapons[me.weapon]
     const ads=view.ads && !me.reload && !me.sprint && me.hp>0
     const speed=me.hp && state.phase==='live' ? Math.min(1,Math.hypot(input.dx,input.dz))*(me.crouch?2.2:me.sprint?7:4.8):0
-    for(let left=dt;left>0 && state.phase==='live' && me.hp;left-=STEP)move(player,input,Math.min(STEP,left))
+    for(let left=dt;left>0 && state.phase==='live' && me.hp;left-=STEP)move(player,input,Math.min(STEP,left),arena)
     stride+=speed*dt*2.4
     const sway=ads?.13:1
     const bob=Math.sin(stride*2)*speed*.0033*sway
     eyeHeight+=(eye(player)-eyeHeight)*(1-Math.exp(-dt*22))
-    camera.position.set(player.x,me.hp?eyeHeight+bob:.69,player.z)
+    camera.position.set(player.x,me.hp?eyeHeight+bob:me.y+.69,player.z)
     camera.rotation.set(view.pitch,view.yaw,Math.sin(stride)*speed*.0011*sway,'YXZ')
     zoom+=((ads?weapon.zoom:1)-zoom)*(1-Math.exp(-dt*19))
     camera.fov=2*Math.atan(Math.tan(settings.fov*Math.PI/360)/zoom)*180/Math.PI+(me.sprint?4:0)
     camera.updateProjectionMatrix()
-    models.update(state,me,dt)
+    models.update(state,me,dt,arena)
     fx.update(state,dt)
     world()
     swap=Math.max(0,swap-4*dt)
     spread*=Math.exp(-dt*8)
-    if(me.hp)vm.draw(dt,camera,{...view,ads,moving:speed,sprint:me.sprint,swap,
-      reload:me.reload>0?1-me.reload/weapon.reload:0,shade:wallDistance(camera.position,sunDir,48)<48})
+    if(me.hp)vm.draw(dt,camera,{...view,ads,moving:speed,sprint:me.sprint,swap,throwTime:me.throwLock,
+      reload:me.reload>0?1-me.reload/weapon.reload:0,shade:wallDistance(camera.position,sunDir,48,0,arena)<48})
     overlay.draw(state,{...me,x:player.x,z:player.z,yaw:view.yaw},camera,
       {dt,ads,spread:spread+speed*.78,board:view.board,ping,touch,fps:settings.fps?fps:0})
   }

@@ -60,7 +60,8 @@ export function audio(settings) {
       const {level,pan}=own?{level:1,pan:0}:spatial(p,me)
       if(e.type==='shot') {
         const w=weapons[e.weapon]
-        play(w.sound,level*[.55,.42,.83][e.weapon],pan,.97+Math.random()*.055)
+        play(w.sound,level*[.55,.42,.83,.66,.48,.68,.44][e.weapon],pan,(e.weapon===6?.82:.97)+Math.random()*.055)
+        if(e.weapon===3)play('pump',level*.31,pan,1.4,.22)
         if(own && Math.random()<.44)play('shell',.26,.43,1,.19)
         if(own && e.target)play('hit',.26,0,1,.025)
         if(!e.target && e.y<15 && Math.random()<.35){
@@ -68,6 +69,12 @@ export function audio(settings) {
           play('impact',.58*hit.level,hit.pan,1,.04)
         }
       }
+      if(e.type==='frag'||e.type==='smoke'){
+        const blast=spatial(e,me)
+        play(e.type,blast.level*(e.type==='frag'?1.54:.23),blast.pan)
+      }
+      if(e.type==='throw')play('reload',.28*level,pan,1,0,false,.05,.22)
+      if(['ammo','med','armor','acquired','delivered'].includes(e.type)&&own)play('reload',.44,0,1.1,0,false,1.32,.56)
       if(e.type==='reload')play('reload',.52*level,pan,1.87/weapons[e.weapon].reload)
       if(e.type==='switch'&&own)play('reload',.37,0,1,0,false,.61,.29)
       if(e.target===me.id)play('hit',.27,pan,.87)

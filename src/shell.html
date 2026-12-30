@@ -49,14 +49,14 @@
 </section>
 <section id="modal" class="overlay" hidden><div id="panel" class="panel"></div></section>
 <div id="toast" hidden role="status"></div>
-<button id="manualReload" hidden>换弹 <kbd>R</kbd></button>
+<button id="manualReload" aria-keyshortcuts="R" hidden><span>换弹</span><kbd>R</kbd></button>
 <div id="touch" hidden>
  <div id="stick"><i></i></div>
  <button data-touch="menu" data-icon="pause" aria-label="菜单"></button>
  <button data-touch="fire" data-icon="target" aria-label="开火"></button>
  <button data-touch="jump">跳</button>
  <button data-touch="ads">瞄准</button>
- <button data-touch="reload">换弹</button>
+ <button data-touch="reload" id="touchReload"><span>换弹</span></button>
  <button data-touch="weapon">切枪</button>
  <button data-touch="frag">手雷</button>
  <button data-touch="smoke">烟雾</button>

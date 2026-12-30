@@ -209,5 +209,5 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 | 跳弹 | impact.mp3 | aust_paul · [bullet ricochet](https://freesound.org/people/aust_paul/sounds/30932/) |
 | 命中 | hit.mp3 | rifualk · [iron hitting concrete](https://freesound.org/people/rifualk/sounds/613466/) |
 
-画面、模型和贴图通过代码生成。创作助手为 GPT-6.3-Astra。
+画面、模型和贴图通过代码生成。创作助手为 Codex（GPT-6）。
  */

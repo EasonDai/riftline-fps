@@ -147,7 +147,26 @@ td:first-child,th:first-child{text-align:left;overflow-wrap:anywhere}
 .mapSmall small{margin-left:auto;color:var(--muted)}
 #manualReload{position:fixed;right:clamp(23px,2.88vw,58px);bottom:clamp(55px,10.8vh,107px);min-height:32px;font-size:13px;background:#0b1118a8;gap:8px;padding:4px 11px}
 #manualReload kbd{font-size:12px;padding:2px 6px}
+#manualReload:disabled,#touch #touchReload:disabled{pointer-events:auto;cursor:default}
+#manualReload[data-state=full],#touch #touchReload[data-state=full]{opacity:.78}
+#manualReload[data-state=low],#touch #touchReload[data-state=low]{background:#8c3812d4;border-color:#ff9a54}
+#manualReload[data-state=busy],#touch #touchReload[data-state=busy]{opacity:1;pointer-events:auto;font-variant-numeric:tabular-nums;background:#0b141ee0}
+#manualReload[data-state=busy]::after{content:"";position:absolute;bottom:0;left:0;height:2px;background:var(--orange);width:var(--progress)}
+#touch #touchReload span{white-space:pre-line;line-height:1.13}
+#touch #touchReload[data-state=busy]::after{content:"";position:absolute;inset:-1px;border-radius:50%;background:conic-gradient(var(--orange) var(--progress),#ffffff36 0);mask:radial-gradient(closest-side,transparent calc(100% - 4px),black calc(100% - 3px))}
 [data-touch="frag"]{bottom:42%;right:6%}
 [data-touch="smoke"]{bottom:45%;right:14%}
 @media(max-width:700px){.mapSmall{display:flex}.map{display:none}[data-touch="frag"]{bottom:33%}[data-touch="smoke"]{bottom:37%;right:23%}}
 @media(max-height:510px){.mapSmall{margin-top:5px}}
+@media(orientation:landscape) and (max-width:740px){
+  #touch button{width:46px;height:46px}
+  #touch #stick{width:94px;height:94px;bottom:16%;left:5%}
+  #touch [data-touch="fire"]{width:65px;height:65px;bottom:66px;right:4%}
+  #touch [data-touch="jump"]{right:15%;bottom:46px}
+  #touch [data-touch="ads"]{right:18%;bottom:103px}
+  #touch [data-touch="reload"]{right:26%;bottom:18px}
+  #touch [data-touch="weapon"]{right:36%;bottom:18px}
+  #touch [data-touch="crouch"]{left:26%;bottom:18px}
+  #touch [data-touch="frag"]{right:4%;bottom:145px}
+  #touch [data-touch="smoke"]{right:14%;bottom:156px}
+}

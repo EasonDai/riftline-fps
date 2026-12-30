@@ -4,10 +4,10 @@ import {$} from './ui.js'
 
 export function controls(settings,hooks) {
   const keys=new Set()
-  const touch=matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints>0
+  const touch=matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints>0 && !matchMedia('(pointer: fine)').matches)
   const pad=$('touch'),stick=$('stick')
   const sticks={x:0,z:0}
-  let stickId,dragId,lastX,lastY,mouseDrag=false,pending=false,locked=false
+  let stickId,dragId,lastX,lastY,mouseDrag=false,pending=false,locked=false,dragMode=false
   let shot=false,ads=false,duck=false,jump=false,reload=false,tap=false,weapon,device,tab=false
   let yaw=0,pitch=0,driftX=0,driftY=0,center=0,seq=0
   const panel=()=>!$('modal').hidden||!$('pause').hidden
@@ -32,7 +32,8 @@ export function controls(settings,hooks) {
     const fail=()=>{
       if(!pending)return
       pending=false
-      if(hooks.active())hooks.notice('鼠标未锁定，可按住左键拖动瞄准，点击战场重试')
+      dragMode=true
+      if(hooks.active())hooks.notice('鼠标未锁定，右键拖动瞄准，左键开火')
     }
     try{ $('world').requestPointerLock()?.catch(fail) }catch{fail()}
     setTimeout(fail,1400)
@@ -48,6 +49,7 @@ export function controls(settings,hooks) {
     if(document.pointerLockElement) {
       if(!hooks.active()&& !hooks.waiting()){document.exitPointerLock();return}
       locked=true
+      dragMode=false
     } else if(locked) {
       locked=false
       if(hooks.active())hooks.pause()
@@ -89,12 +91,15 @@ export function controls(settings,hooks) {
   })
   document.addEventListener('mousedown',e=>{
     if(!hooks.active()||panel()||touch||e.target.closest('button'))return
-    if(!document.pointerLockElement){mouseDrag=true;lock();return}
+    if(!document.pointerLockElement){
+      mouseDrag=true
+      if(!dragMode){lock();return}
+    }
     if(e.button===0)tap=shot=true
     if(e.button===2)ads=true
   })
   document.addEventListener('mouseup',e=>{
-    mouseDrag=false
+    mouseDrag=dragMode && !!(e.buttons&3)
     if(e.button===0)shot=false
     if(e.button===2)ads=false
   })
@@ -109,6 +114,7 @@ export function controls(settings,hooks) {
     if(!hooks.active())return
     e.preventDefault()
     const b=e.target.closest('button'),action=b?.dataset.touch
+    if(b?.disabled)return
     if(action==='menu'){hooks.pause();return}
     pad.setPointerCapture(e.pointerId)
     if(stick.contains(e.target)){

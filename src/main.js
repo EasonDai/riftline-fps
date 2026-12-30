@@ -2,7 +2,7 @@ import {graphics} from './renderer.js'
 import {connect,lan,shareBase} from './net.js'
 import {audio} from './audio.js'
 import {controls} from './controls.js'
-import {getMode} from './arsenal.js'
+import {getMode,weapons} from './arsenal.js'
 import {playerName,STEP} from './match.js'
 import { $,initUI,modal,notice,modePanel,mapPanel,joinPanel,showGuide,settingsPanel,lobby,results,safe } from './ui.js'
 
@@ -23,6 +23,23 @@ const keys=controls(settings,{notice,active,waiting:()=>isJoining||state?.phase=
 const invite=new URLSearchParams(location.search).get('room')?.toUpperCase()||''
 const validCode=c=>/^[A-Z2-9]{6}$/.test(c)
 initUI(settings)
+
+const reloadButton=$(keys.touch?'touchReload':'manualReload')
+function updateReload(p) {
+  const w=weapons[p.weapon],ammo=p.mags[p.weapon]
+  const status=!p.hp||p.throwLock>0?'blocked':p.reload>0?'busy':
+    ammo===w.capacity?'full':!p.reserve[p.weapon]?'empty':
+    ammo<=Math.ceil(w.capacity*.2)?'low':'ready'
+  if(reloadButton.dataset.state!==status) {
+    reloadButton.dataset.state=status
+    reloadButton.disabled=status!=='ready'&&status!=='low'
+    reloadButton.title=({full:'弹匣已满',empty:'备弹耗尽，寻找黄色补给箱',busy:'换弹中'})[status]??'换弹'
+  }
+  const label=status==='busy'?'换弹'+(keys.touch?'\n':' ')+(Math.ceil(p.reload*10)/10).toFixed(1)+'s':
+    status==='empty'?'无备弹':'换弹'
+  if(reloadButton.firstChild.textContent!==label)reloadButton.firstChild.textContent=label
+  if(status==='busy')reloadButton.style.setProperty('--progress',Math.round(100*(1-p.reload/w.reload))+'%')
+}
 
 function closeModal(){
   if(isJoining){leave();return}
@@ -110,10 +127,7 @@ function onState(snapshot){
     return
   }
   while(pending.length && pending[0].seq<=me.ack)pending.shift()
-  const reload=$('manualReload')
-  reload.disabled=!!me.reload||!me.hp||!me.reserve[me.weapon]
-  const label=me.reload?'换弹 '+me.reload.toFixed(1)+'s ':'换弹 '
-  if(reload.firstChild.textContent!==label)reload.firstChild.textContent=label
+  updateReload(me)
   for(const kind of ['frag','smoke']){
     const b=$('touch').querySelector('[data-touch="'+kind+'"]')
     b.disabled=!me[kind]||!!me.reload

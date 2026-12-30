@@ -71,6 +71,28 @@ test('manual reload conserves rounds, cancels cleanly on switch and consumes onl
   assert.equal(a.mags[0],30)
   assert.equal(a.reserve[0],reserve-12)
 })
+test('all seven weapons handle full, low reserve, empty and automatic reloads',()=>{
+  for(const [index,w] of weapons.entries()){
+    const game=match()
+    const p=game.players[0]
+    p.weapon=index
+    const reload=()=>{game.command(p.id,{t:'input',reload:true});game.tick()}
+    reload()
+    assert.equal(p.reload,0,w.name+' full magazine')
+    p.mags[index]=0
+    p.reserve[index]=2
+    game.tick()
+    assert.equal(p.reload,w.reload,w.name+' automatically reloads')
+    for(let i=0;i<Math.ceil(w.reload/STEP)+1;i++)reload()
+    assert.equal(p.reload,0)
+    assert.equal(p.mags[index],2)
+    assert.equal(p.reserve[index],0)
+    assert.equal(game.events.filter(e=>e.type==='reload').length,1,w.name+' deduplicates reload input')
+    p.mags[index]=0
+    reload()
+    assert.equal(p.reload,0,w.name+' cannot reload without reserve ammo')
+  }
+})
 test('seven weapons, shotgun pellet trace, pistol trigger and armour',()=>{
   const game=match()
   const [a,b]=game.players

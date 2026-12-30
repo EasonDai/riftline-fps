@@ -17,11 +17,16 @@ try {
   await page.waitForSelector('#touch',{state:'visible'})
   await page.waitForTimeout(3350)
   const tap=key=>page.tap('[data-touch="'+key+'"]')
+  const reloadState=state=>page.waitForSelector('#touchReload[data-state="'+state+'"]',{timeout:6000})
+  await reloadState('full')
   await tap('fire')
-  await page.waitForTimeout(260)
+  await reloadState('ready')
   await tap('reload')
-  await page.waitForTimeout(230)
+  await reloadState('busy')
+  assert.match(await page.textContent('#touchReload'),/换弹\s*\d\.\ds/)
+  await page.waitForTimeout(460)
   await page.screenshot({path:'/private/tmp/rift-touch.png'})
+  await reloadState('full')
   await tap('weapon')
   await page.waitForTimeout(550)
   await tap('frag')
@@ -29,6 +34,20 @@ try {
   await page.waitForSelector('#pause',{state:'visible'})
   await page.tap('[data-action=resume]')
   await page.waitForTimeout(420)
+  for(const [width,height] of [[844,390],[740,360],[667,375],[568,320]]){
+    await page.setViewportSize({width,height})
+    const overlaps=await page.evaluate(()=>{
+      const buttons=[...document.querySelectorAll('#touch button,#stick')]
+      const pairs=[]
+      for(const [i,b] of buttons.entries())for(const other of buttons.slice(i+1)){
+        const a=b.getBoundingClientRect(),c=other.getBoundingClientRect()
+        if(Math.hypot(a.x+a.width/2-c.x-c.width/2,a.y+a.height/2-c.y-c.height/2)<(a.width+c.width)/2)
+          pairs.push([b.dataset.touch,other.dataset.touch])
+      }
+      return pairs
+    })
+    assert.deepEqual(overlaps,[],'Overlapping touch controls at '+width+'px '+JSON.stringify(overlaps))
+  }
   assert.equal(errors.size,0,[...errors].join(','))
-  console.log('Touch gameplay, buttons and pause/resume passed')
+  console.log('Touch reload countdown, refill, pause/resume and control spacing passed')
 }finally{await browser.close()}
